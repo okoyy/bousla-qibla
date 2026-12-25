@@ -24,7 +24,7 @@ bousla-qibla/
 ├── prayer-times.js       # حساب مواقيت الصلاة فلكياً والعدّاد التنازلي
 ├── app.js                # منطق الواجهة والتبديل بين الأوضاع والحساسات
 ├── manifest.webmanifest  # إعدادات تطبيق الويب (PWA)
-├── LICENSE               # رخصة MIT باسم okoyy
+├── LICENSE               # رخصة MIT باسم michel
 └── README.md
 ```
 
@@ -43,4 +43,4 @@ python3 -m http.server 8000
    `https://okoyy.github.io/bousla-qibla/`
 
 ## الرخصة
-هذا المشروع مرخّص تحت رخصة **MIT License** — جميع الحقوق محفوظة © 2026 **okoyy**. راجع ملف [LICENSE](./LICENSE) للتفاصيل.
+هذا المشروع مرخّص تحت رخصة **MIT License** — جميع الحقوق محفوظة © 2026 **michel**. راجع ملف [LICENSE](./LICENSE) للتفاصيل.

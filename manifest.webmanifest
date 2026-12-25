@@ -1,0 +1,18 @@
+{
+  "name": "بوصلة القبلة",
+  "short_name": "القبلة",
+  "description": "تطبيق ويب عربي بسيط ودقيق لتحديد اتجاه القبلة والمسافة إلى مكة المكرمة.",
+  "start_url": "./",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#f8f6f1",
+  "theme_color": "#13613f",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%2313613f'/%3E%3Ccircle cx='64' cy='64' r='40' fill='none' stroke='%23e8c468' stroke-width='5'/%3E%3Cpath d='M64 22l12 42-12 10-12-10z' fill='%23e8c468'/%3E%3Cpath d='M64 106l-10-32 10 8 10-8z' fill='%23ffffff' opacity='0.85'/%3E%3C/svg%3E",
+      "sizes": "128x128",
+      "type": "image/svg+xml"
+    }
+  ]
+}

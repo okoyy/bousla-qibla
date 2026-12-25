@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>بوصلة القبلة — تحديد اتجاه القبلة بدقة</title>
+  <meta name="description" content="تطبيق ويب عربي مفتوح المصدر لتحديد اتجاه القبلة والمسافة إلى الكعبة المشرفة باستخدام الموقع الجغرافي وحساسات البوصلة." />
+  <meta name="theme-color" content="#13613f" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8" />
+            <path d="M12 5l3 7-3 2.2L9 12l3-7z" fill="currentColor" />
+            <path d="M12 19l-2.4-5.2L12 15.5l2.4-1.7L12 19z" fill="currentColor" opacity="0.45" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">بوصلة القبلة</h1>
+          <p class="brand-subtitle" id="current-city-label">الجزائر العاصمة • جاهزة للحساب</p>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        id="theme-toggle-btn"
+        class="icon-btn"
+        aria-label="تبديل الوضع الليلي والنهاري"
+        title="تبديل المظهر"
+      >
+        <svg id="theme-icon-moon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
+        <svg id="theme-icon-sun" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+          <circle cx="12" cy="12" r="5" />
+          <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+        </svg>
+      </button>
+    </header>
+
+    <section class="compass-stage" aria-label="قرص بوصلة القبلة">
+      <div class="status-banner" id="alignment-banner" role="status" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="alignment-text">أدر الهاتف لتتطابق علامة القبلة</span>
+      </div>
+
+      <div class="dial-wrapper" id="dial-wrapper">
+        <div class="phone-pointer" aria-hidden="true"></div>
+        <div class="dial-plate">
+          <div class="dial-rotor" id="dial-rotor">
+            <svg class="dial-svg" id="dial-svg" viewBox="0 0 320 320" role="img" aria-label="بوصلة تشير إلى اتجاه الكعبة المشرفة">
+              <!-- تُولّد العلامات والتدريجات الدقيقة داخل app.js -->
+              <circle cx="160" cy="160" r="144" fill="none" stroke="var(--border)" stroke-width="1" opacity="0.7" />
+              <circle cx="160" cy="160" r="94" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="3 5" opacity="0.65" />
+              <g id="dial-ticks"></g>
+              <g id="dial-cardinals"></g>
+              <g id="qibla-marker-group">
+                <!-- خط ذهبي واضح نحو الكعبة -->
+                <line x1="160" y1="160" x2="160" y2="38" stroke="var(--gold)" stroke-width="3" stroke-linecap="round" />
+                <polygon points="160,20 149,42 160,36 171,42" fill="var(--gold)" />
+                <!-- رمز الكعبة الهندسي المبسط -->
+                <g transform="translate(160, 66)">
+                  <rect x="-11" y="-11" width="22" height="22" rx="4" fill="#18201c" stroke="var(--gold)" stroke-width="1.8" />
+                  <rect x="-11" y="-4" width="22" height="4" fill="var(--gold)" />
+                </g>
+              </g>
+            </svg>
+          </div>
+        </div>
+        <div class="center-cap" aria-hidden="true"></div>
+      </div>
+
+      <div class="metrics-grid">
+        <div class="metric-item">
+          <span class="metric-label">زاوية القبلة</span>
+          <span class="metric-value" id="qibla-angle-value">105°</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">اتجاه الهاتف</span>
+          <span class="metric-value" id="heading-angle-value">0°</span>
+        </div>
+        <div class="metric-item">
+          <span class="metric-label">المسافة إلى مكة</span>
+          <span class="metric-value" id="distance-value">3,926<span class="metric-unit">كم</span></span>
+        </div>
+      </div>
+
+      <div class="actions-row">
+        <button type="button" id="locate-btn" class="btn btn-primary">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+            <circle cx="12" cy="12" r="8" />
+          </svg>
+          تحديد موقعي (GPS)
+        </button>
+
+        <button type="button" id="sensor-btn" class="btn">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
+          </svg>
+          تفعيل حساس البوصلة
+        </button>
+      </div>
+
+      <p class="feedback-line" id="status-feedback" aria-live="polite"></p>
+    </section>
+
+    <section class="panel" aria-label="إعدادات الموقع والتجربة اليدوية">
+      <h2 class="panel-heading">
+        <span>الموقع والتجربة اليدوية</span>
+        <span class="panel-note" id="qibla-cardinal-label">الشرق</span>
+      </h2>
+
+      <div class="slider-control">
+        <div class="slider-header">
+          <label for="heading-slider">تدوير البوصلة يدوياً (للمعاينة أو عند غياب الحساس)</label>
+          <span class="slider-readout" id="slider-readout">0°</span>
+        </div>
+        <input type="range" id="heading-slider" min="0" max="359" value="0" step="1" />
+      </div>
+
+      <div class="controls-grid">
+        <div class="field field-full">
+          <label for="city-preset">اختيار مدينة جاهزة</label>
+          <select id="city-preset">
+            <option value="36.7538,3.0588,الجزائر العاصمة">الجزائر العاصمة</option>
+            <option value="35.6971,-0.6308,وهران">وهران</option>
+            <option value="36.3650,6.6147,قسنطينة">قسنطينة</option>
+            <option value="33.8070,2.8651,الأغواط">الأغواط</option>
+            <option value="22.7850,5.5228,تمنراست">تمنراست</option>
+            <option value="36.8065,10.1815,تونس">تونس</option>
+            <option value="33.5731,-7.5898,الدار البيضاء">الدار البيضاء</option>
+            <option value="30.0444,31.2357,القاهرة">القاهرة</option>
+            <option value="24.7136,46.6753,الرياض">الرياض</option>
+            <option value="24.4672,39.6111,المدينة المنورة">المدينة المنورة</option>
+            <option value="31.9539,35.9106,عمّان">عمّان</option>
+            <option value="21.4225,39.8262,مكة المكرمة">مكة المكرمة</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="lat-input">خط العرض (Latitude)</label>
+          <input type="number" id="lat-input" step="0.0001" min="-90" max="90" value="36.7538" />
+        </div>
+
+        <div class="field">
+          <label for="lng-input">خط الطول (Longitude)</label>
+          <input type="number" id="lng-input" step="0.0001" min="-180" max="180" value="3.0588" />
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      © 2026 <a href="https://github.com/okoyy" target="_blank" rel="noopener">okoyy</a> — مفتوح المصدر تحت رخصة <a href="./LICENSE">MIT License</a>.
+    </footer>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -23,6 +23,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const THEME_STORAGE_KEY = "bousla-qibla-theme";
 const METHOD_STORAGE_KEY = "bousla-qibla-method";
 const MADHHAB_STORAGE_KEY = "bousla-qibla-madhhab";
+const HIGH_LAT_STORAGE_KEY = "bousla-qibla-highlat";
 
 const state = {
   mode: "qibla", // "qibla" | "north"
@@ -30,9 +31,11 @@ const state = {
   lng: 3.0588,
   cityLabel: "الجزائر العاصمة",
   timeZone: "Africa/Algiers",
+  tzOffsetOverride: null, // رقم مثل +1 أو -5 عند اختيار UTC يدوياً
   declination: 0,
   method: localStorage.getItem(METHOD_STORAGE_KEY) || "algeria",
   madhhab: localStorage.getItem(MADHHAB_STORAGE_KEY) || "standard",
+  highLatitude: localStorage.getItem(HIGH_LAT_STORAGE_KEY) || "angle_based",
   qiblaBearing: 0,
   distanceKm: 0,
   heading: 0, // اتجاه الجهاز بالنسبة للشمال الحقيقي
@@ -64,6 +67,7 @@ const dom = {
   cityPreset: document.getElementById("city-preset"),
   latInput: document.getElementById("lat-input"),
   lngInput: document.getElementById("lng-input"),
+  tzSelect: document.getElementById("tz-select"),
   declinationInput: document.getElementById("declination-input"),
   declinationAutoBtn: document.getElementById("declination-auto-btn"),
   locateBtn: document.getElementById("locate-btn"),
@@ -79,6 +83,8 @@ const dom = {
   nextPrayerCountdown: document.getElementById("next-prayer-countdown"),
   methodSelect: document.getElementById("method-select"),
   madhhabSelect: document.getElementById("madhhab-select"),
+  highLatSelect: document.getElementById("high-lat-select"),
+  highLatNote: document.getElementById("high-lat-note"),
   prayerCards: Array.from(document.querySelectorAll(".prayer-card")),
   prayerTimeEls: {
     fajr: document.getElementById("time-fajr"),
@@ -184,6 +190,14 @@ function formatDeclination(deg) {
   return `${sign}${deg.toFixed(1)}°`;
 }
 
+function formatUtcLabel(offsetHours) {
+  const sign = offsetHours >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetHours);
+  const hh = Math.floor(abs);
+  const mm = Math.round((abs - hh) * 60);
+  return mm === 0 ? `UTC${sign}${hh}` : `UTC${sign}${hh}:${String(mm).padStart(2, "0")}`;
+}
+
 function updateModeUI() {
   const isNorth = state.mode === "north";
   dom.modeQiblaBtn.classList.toggle("is-active", !isNorth);
@@ -208,32 +222,38 @@ function updateModeUI() {
 
 function updateDatesUI() {
   const now = new Date();
+  const dateObj =
+    state.tzOffsetOverride !== null
+      ? new Date(now.getTime() + state.tzOffsetOverride * 3600000)
+      : now;
+  const tzOpt = state.tzOffsetOverride !== null ? "UTC" : state.timeZone;
+
   try {
     dom.gregorianDateLabel.textContent = new Intl.DateTimeFormat("ar", {
-      timeZone: state.timeZone,
+      timeZone: tzOpt,
       weekday: "long",
       day: "numeric",
       month: "long",
       year: "numeric",
-    }).format(now);
+    }).format(dateObj);
   } catch {
     dom.gregorianDateLabel.textContent = now.toLocaleDateString("ar");
   }
 
   try {
     dom.hijriDateLabel.textContent = new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura", {
-      timeZone: state.timeZone,
+      timeZone: tzOpt,
       day: "numeric",
       month: "long",
       year: "numeric",
-    }).format(now);
+    }).format(dateObj);
   } catch {
     try {
       dom.hijriDateLabel.textContent = new Intl.DateTimeFormat("ar-u-ca-islamic", {
         day: "numeric",
         month: "long",
         year: "numeric",
-      }).format(now);
+      }).format(dateObj);
     } catch {
       dom.hijriDateLabel.textContent = "التقويم الهجري";
     }
@@ -246,16 +266,29 @@ function updatePrayerTimesUI() {
     lng: state.lng,
     date: new Date(),
     timeZone: state.timeZone,
+    tzOffsetHours: state.tzOffsetOverride,
     method: state.method,
     madhhab: state.madhhab,
+    highLatitude: state.highLatitude,
   });
 
   state.prayerHours = result.hours;
-  dom.prayerTzLabel.textContent = `${state.timeZone} (UTC${result.tzOffset >= 0 ? "+" : ""}${result.tzOffset})`;
+  const utcTag = formatUtcLabel(result.tzOffset);
+  dom.prayerTzLabel.textContent =
+    state.tzOffsetOverride !== null ? `${utcTag} (يدوي)` : `${state.timeZone} (${utcTag})`;
 
   Object.entries(result.formatted).forEach(([key, val]) => {
     if (dom.prayerTimeEls[key]) dom.prayerTimeEls[key].textContent = val;
   });
+
+  if (result.highLatApplied) {
+    dom.highLatNote.textContent =
+      "تم تطبيق قاعدة خطوط العرض العليا تلقائياً لتقدير وقت الفجر/العشاء في هذا التاريخ.";
+    dom.highLatNote.className = "feedback-line is-success";
+  } else {
+    dom.highLatNote.textContent = "";
+    dom.highLatNote.className = "feedback-line";
+  }
 
   updateDatesUI();
   updateCountdownUI();
@@ -263,7 +296,7 @@ function updatePrayerTimesUI() {
 
 function updateCountdownUI() {
   if (!state.prayerHours) return;
-  const next = getNextPrayer(state.prayerHours, new Date(), state.timeZone);
+  const next = getNextPrayer(state.prayerHours, new Date(), state.timeZone, state.tzOffsetOverride);
   const tomorrowTag = next.isTomorrow ? " (غداً)" : "";
   dom.nextPrayerName.textContent = `${next.label}${tomorrowTag} • ${next.timeFormatted}`;
   dom.nextPrayerCountdown.textContent = formatCountdown(next.remainingSeconds);
@@ -349,11 +382,15 @@ function setAutoDeclination() {
   }
 }
 
-function applyCoordinates(lat, lng, label, timeZone = null) {
+function applyCoordinates(lat, lng, label, timeZone = null, resetTzOverride = true) {
   state.lat = lat;
   state.lng = lng;
   state.cityLabel = label;
   state.timeZone = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  if (resetTzOverride) {
+    state.tzOffsetOverride = null;
+    if (dom.tzSelect) dom.tzSelect.value = "auto";
+  }
   dom.latInput.value = lat.toFixed(4);
   dom.lngInput.value = lng.toFixed(4);
   setAutoDeclination();
@@ -494,7 +531,7 @@ function bindEvents() {
 
   dom.cityPreset.addEventListener("change", (event) => {
     const [latStr, lngStr, name, tz] = event.target.value.split(",");
-    applyCoordinates(Number(latStr), Number(lngStr), name, tz);
+    applyCoordinates(Number(latStr), Number(lngStr), name, tz, true);
     setFeedback(`تم تحديث الموقع والمواقيت إلى ${name}.`, "success");
   });
 
@@ -505,12 +542,32 @@ function bindEvents() {
       setFeedback("أدخل إحداثيات صالحة: العرض بين -90 و90، والطول بين -180 و180.", "error");
       return;
     }
-    applyCoordinates(lat, lng, "إحداثيات مخصصة", Intl.DateTimeFormat().resolvedOptions().timeZone);
+    applyCoordinates(
+      lat,
+      lng,
+      "إحداثيات مخصصة",
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+      false
+    );
     setFeedback("تم حساب القبلة والمواقيت للإحداثيات المدخلة.", "success");
   };
 
   dom.latInput.addEventListener("change", handleManualCoords);
   dom.lngInput.addEventListener("change", handleManualCoords);
+
+  if (dom.tzSelect) {
+    dom.tzSelect.addEventListener("change", () => {
+      const v = dom.tzSelect.value;
+      state.tzOffsetOverride = v === "auto" ? null : Number(v);
+      updatePrayerTimesUI();
+      setFeedback(
+        state.tzOffsetOverride === null
+          ? "تمت العودة إلى المنطقة الزمنية التلقائية."
+          : `تم ضبط فرق التوقيت يدوياً على ${formatUtcLabel(state.tzOffsetOverride)}.`,
+        "success"
+      );
+    });
+  }
 
   dom.declinationInput.addEventListener("change", () => {
     const val = Number(dom.declinationInput.value);
@@ -532,6 +589,7 @@ function bindEvents() {
 
   dom.methodSelect.value = state.method;
   dom.madhhabSelect.value = state.madhhab;
+  if (dom.highLatSelect) dom.highLatSelect.value = state.highLatitude;
 
   dom.methodSelect.addEventListener("change", () => {
     state.method = dom.methodSelect.value;
@@ -544,6 +602,14 @@ function bindEvents() {
     localStorage.setItem(MADHHAB_STORAGE_KEY, state.madhhab);
     updatePrayerTimesUI();
   });
+
+  if (dom.highLatSelect) {
+    dom.highLatSelect.addEventListener("change", () => {
+      state.highLatitude = dom.highLatSelect.value;
+      localStorage.setItem(HIGH_LAT_STORAGE_KEY, state.highLatitude);
+      updatePrayerTimesUI();
+    });
+  }
 
   dom.locateBtn.addEventListener("click", requestGeolocation);
   dom.sensorBtn.addEventListener("click", toggleCompassSensor);

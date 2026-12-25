@@ -43,6 +43,13 @@ export const CALCULATION_METHODS = Object.freeze({
   },
 });
 
+export const HIGH_LATITUDE_RULES = Object.freeze({
+  angle_based: "الزاوية النسبية (موصى به)",
+  middle_of_night: "نصف الليل",
+  one_seventh: "سُبع الليل",
+  none: "دون تعديل",
+});
+
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
 const SUNRISE_ANGLE = 0.833; // زاوية الأفق مع الانكسار الجوي ونصف قطر الشمس
@@ -108,7 +115,9 @@ function sunPosition(jd) {
   const L = fixAngle(q + 1.915 * sinD(g) + 0.020 * sinD(2 * g));
   const e = 23.439 - 0.00000036 * D;
   const RA = fixAngle(atan2D(cosD(e) * sinD(L), cosD(L))) / 15;
-  const eqt = q / 15 - (RA > 12 && q / 15 < 12 ? RA - 24 : RA < 12 && q / 15 > 12 ? RA + 24 : RA);
+  let eqt = q / 15 - RA;
+  if (eqt > 12) eqt -= 24;
+  if (eqt < -12) eqt += 24;
   const decl = asinD(sinD(e) * sinD(L));
   return { decl, eqt };
 }
@@ -148,9 +157,17 @@ export function getTimezoneOffsetHours(timeZone, date = new Date()) {
 }
 
 /**
- * الحصول على السنة والشهر واليوم المحليين في المنطقة الزمنية المطلوبة.
+ * الحصول على السنة والشهر واليوم المحليين في المنطقة الزمنية أو إزاحة UTC المحددة.
  */
-export function getLocalDateParts(timeZone, date = new Date()) {
+export function getLocalDateParts(timeZone, date = new Date(), tzOffsetHours = null) {
+  if (tzOffsetHours !== null && Number.isFinite(tzOffsetHours)) {
+    const shifted = new Date(date.getTime() + tzOffsetHours * 3600000);
+    return {
+      year: shifted.getUTCFullYear(),
+      month: shifted.getUTCMonth() + 1,
+      day: shifted.getUTCDate(),
+    };
+  }
   try {
     const formatter = new Intl.DateTimeFormat("en-CA", {
       timeZone,
@@ -189,6 +206,13 @@ function computeAsrOffsetHours(jd, lat, shadowFactor) {
   return sunAngleOffsetHours(jd, lat, angle);
 }
 
+function nightPortion(angle, rule) {
+  if (rule === "middle_of_night") return 0.5;
+  if (rule === "one_seventh") return 1 / 7;
+  if (rule === "angle_based") return angle / 60;
+  return null;
+}
+
 /**
  * تحويل ساعة عشرية (مثل 13.75) إلى صيغة HH:MM (24 ساعة).
  */
@@ -201,7 +225,7 @@ export function formatHoursHHMM(hours) {
 }
 
 /**
- * حساب مواقيت الصلاة اليومية بالصيغة العشرية (ساعات محلية) مع إخراج منسّق.
+ * حساب مواقيت الصلاة اليومية بالصيغة العشرية (ساعات محلية) مع دعم قواعد خطوط العرض العليا.
  */
 export function computePrayerTimes({
   lat,
@@ -211,11 +235,12 @@ export function computePrayerTimes({
   tzOffsetHours = null,
   method = "algeria",
   madhhab = "standard",
+  highLatitude = "angle_based",
 }) {
   const cfg = CALCULATION_METHODS[method] || CALCULATION_METHODS.algeria;
   const shadowFactor = madhhab === "hanafi" ? 2 : 1;
   const tzOffset = tzOffsetHours !== null ? tzOffsetHours : getTimezoneOffsetHours(timeZone, date);
-  const { year, month, day } = getLocalDateParts(timeZone, date);
+  const { year, month, day } = getLocalDateParts(timeZone, date, tzOffsetHours);
 
   // الرقم اليولياني مضبوط تقريباً على خط الطول
   const jDate = toJulianDate(year, month, day) - lng / (15 * 24);
@@ -228,7 +253,7 @@ export function computePrayerTimes({
   const sunsetDelta = sunAngleOffsetHours(jDate + 0.75, lat, SUNRISE_ANGLE);
 
   const dhuhr = dhuhrSolar + shift;
-  const fajr = fajrDelta !== null ? dhuhrSolar - fajrDelta + shift : null;
+  let fajr = fajrDelta !== null ? dhuhrSolar - fajrDelta + shift : null;
   const sunrise = sunriseDelta !== null ? dhuhrSolar - sunriseDelta + shift : null;
   const asr = asrDelta !== null ? dhuhrSolar + asrDelta + shift : null;
   const maghrib = sunsetDelta !== null ? dhuhrSolar + sunsetDelta + shift : null;
@@ -241,9 +266,37 @@ export function computePrayerTimes({
     isha = ishaDelta !== null ? dhuhrSolar + ishaDelta + shift : null;
   }
 
+  let highLatApplied = false;
+  // تطبيق قاعدة خطوط العرض العليا عندما يطول الشفق أو لا يغيب صيفاً
+  if (highLatitude !== "none" && sunrise !== null && maghrib !== null) {
+    const nightDuration = fixHour(sunrise - maghrib);
+
+    const fajrPortion = nightPortion(cfg.fajrAngle, highLatitude);
+    if (fajrPortion !== null) {
+      const fajrMaxDiff = fajrPortion * nightDuration;
+      if (fajr === null || fixHour(sunrise - fajr) > fajrMaxDiff) {
+        fajr = sunrise - fajrMaxDiff;
+        highLatApplied = true;
+      }
+    }
+
+    if (cfg.ishaMinutes === null && cfg.ishaAngle !== null) {
+      const ishaPortion = nightPortion(cfg.ishaAngle, highLatitude);
+      if (ishaPortion !== null) {
+        const ishaMaxDiff = ishaPortion * nightDuration;
+        if (isha === null || fixHour(isha - maghrib) > ishaMaxDiff) {
+          isha = maghrib + ishaMaxDiff;
+          highLatApplied = true;
+        }
+      }
+    }
+  }
+
   return {
     method,
     madhhab,
+    highLatitude,
+    highLatApplied,
     tzOffset,
     timeZone,
     hours: {
@@ -266,9 +319,14 @@ export function computePrayerTimes({
 }
 
 /**
- * تحديد الصلاة القادمة والوقت المتبقي لها بالثواني بناءً على الساعة المحلية للمدينة.
+ * تحديد الصلاة القادمة والوقت المتبقي لها بالثواني بناءً على الساعة المحلية أو إزاحة UTC.
  */
-export function getNextPrayer(prayerHours, now = new Date(), timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+export function getNextPrayer(
+  prayerHours,
+  now = new Date(),
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  tzOffsetHours = null
+) {
   const order = [
     { key: "fajr", label: "الفجر" },
     { key: "sunrise", label: "الشروق" },
@@ -279,22 +337,28 @@ export function getNextPrayer(prayerHours, now = new Date(), timeZone = Intl.Dat
   ];
 
   let nowHours = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
-  try {
-    const parts = Object.fromEntries(
-      new Intl.DateTimeFormat("en-US", {
-        timeZone,
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-      })
-        .formatToParts(now)
-        .map((p) => [p.type, p.value])
-    );
-    const h = parts.hour === "24" ? 0 : Number(parts.hour);
-    nowHours = h + Number(parts.minute) / 60 + Number(parts.second) / 3600;
-  } catch {
-    // fallback إلى توقيت الجهاز
+  if (tzOffsetHours !== null && Number.isFinite(tzOffsetHours)) {
+    const shifted = new Date(now.getTime() + tzOffsetHours * 3600000);
+    nowHours =
+      shifted.getUTCHours() + shifted.getUTCMinutes() / 60 + shifted.getUTCSeconds() / 3600;
+  } else {
+    try {
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat("en-US", {
+          timeZone,
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false,
+        })
+          .formatToParts(now)
+          .map((p) => [p.type, p.value])
+      );
+      const h = parts.hour === "24" ? 0 : Number(parts.hour);
+      nowHours = h + Number(parts.minute) / 60 + Number(parts.second) / 3600;
+    } catch {
+      // fallback إلى توقيت الجهاز
+    }
   }
 
   for (const item of order) {

@@ -197,7 +197,19 @@
             <option value="hanafi">المذهب الحنفي</option>
           </select>
         </div>
+
+        <div class="field field-full">
+          <label for="high-lat-select">قاعدة خطوط العرض العليا (لشمال أوروبا وكندا صيفاً)</label>
+          <select id="high-lat-select">
+            <option value="angle_based" selected>الزاوية النسبية (موصى به عالمياً)</option>
+            <option value="middle_of_night">نصف الليل</option>
+            <option value="one_seventh">سُبع الليل</option>
+            <option value="none">دون تعديل</option>
+          </select>
+        </div>
       </div>
+
+      <p class="feedback-line" id="high-lat-note" aria-live="polite"></p>
     </section>
 
     <section class="panel" aria-label="إعدادات الموقع والانحراف المغناطيسي">
@@ -216,20 +228,52 @@
 
       <div class="controls-grid">
         <div class="field field-full">
-          <label for="city-preset">اختيار مدينة جاهزة</label>
+          <label for="city-preset">اختيار مدينة جاهزة (عالمية)</label>
           <select id="city-preset">
-            <option value="36.7538,3.0588,الجزائر العاصمة,Africa/Algiers">الجزائر العاصمة</option>
-            <option value="35.6971,-0.6308,وهران,Africa/Algiers">وهران</option>
-            <option value="36.3650,6.6147,قسنطينة,Africa/Algiers">قسنطينة</option>
-            <option value="33.8070,2.8651,الأغواط,Africa/Algiers">الأغواط</option>
-            <option value="22.7850,5.5228,تمنراست,Africa/Algiers">تمنراست</option>
-            <option value="36.8065,10.1815,تونس,Africa/Tunis">تونس</option>
-            <option value="33.5731,-7.5898,الدار البيضاء,Africa/Casablanca">الدار البيضاء</option>
-            <option value="30.0444,31.2357,القاهرة,Africa/Cairo">القاهرة</option>
-            <option value="24.7136,46.6753,الرياض,Asia/Riyadh">الرياض</option>
-            <option value="24.4672,39.6111,المدينة المنورة,Asia/Riyadh">المدينة المنورة</option>
-            <option value="31.9539,35.9106,عمّان,Asia/Amman">عمّان</option>
-            <option value="21.4225,39.8262,مكة المكرمة,Asia/Riyadh">مكة المكرمة</option>
+            <optgroup label="الجزائر والمغرب العربي">
+              <option value="36.7538,3.0588,الجزائر العاصمة,Africa/Algiers">الجزائر العاصمة</option>
+              <option value="35.6971,-0.6308,وهران,Africa/Algiers">وهران</option>
+              <option value="36.3650,6.6147,قسنطينة,Africa/Algiers">قسنطينة</option>
+              <option value="33.8070,2.8651,الأغواط,Africa/Algiers">الأغواط</option>
+              <option value="22.7850,5.5228,تمنراست,Africa/Algiers">تمنراست</option>
+              <option value="36.8065,10.1815,تونس,Africa/Tunis">تونس</option>
+              <option value="33.5731,-7.5898,الدار البيضاء,Africa/Casablanca">الدار البيضاء</option>
+              <option value="32.8872,13.1913,طرابلس,Africa/Tripoli">طرابلس</option>
+              <option value="18.0735,-15.9582,نواكشوط,Africa/Nouakchott">نواكشوط</option>
+            </optgroup>
+            <optgroup label="الشرق الأوسط">
+              <option value="21.4225,39.8262,مكة المكرمة,Asia/Riyadh">مكة المكرمة</option>
+              <option value="24.4672,39.6111,المدينة المنورة,Asia/Riyadh">المدينة المنورة</option>
+              <option value="24.7136,46.6753,الرياض,Asia/Riyadh">الرياض</option>
+              <option value="25.2048,55.2708,دبي,Asia/Dubai">دبي</option>
+              <option value="25.2854,51.5310,الدوحة,Asia/Qatar">الدوحة</option>
+              <option value="30.0444,31.2357,القاهرة,Africa/Cairo">القاهرة</option>
+              <option value="31.9539,35.9106,عمّان,Asia/Amman">عمّان</option>
+              <option value="33.3152,44.3661,بغداد,Asia/Baghdad">بغداد</option>
+              <option value="41.0082,28.9784,إسطنبول,Europe/Istanbul">إسطنبول</option>
+            </optgroup>
+            <optgroup label="أوروبا">
+              <option value="51.5074,-0.1278,لندن,Europe/London">لندن</option>
+              <option value="48.8566,2.3522,باريس,Europe/Paris">باريس</option>
+              <option value="40.4168,-3.7038,مدريد,Europe/Madrid">مدريد</option>
+              <option value="52.5200,13.4050,برلين,Europe/Berlin">برلين</option>
+              <option value="59.3293,18.0686,ستوكهولم,Europe/Stockholm">ستوكهولم</option>
+              <option value="59.9139,10.7522,أوسلو,Europe/Oslo">أوسلو</option>
+            </optgroup>
+            <optgroup label="الأمريكتان">
+              <option value="40.7128,-74.0060,نيويورك,America/New_York">نيويورك</option>
+              <option value="43.6532,-79.3832,تورونتو,America/Toronto">تورونتو</option>
+              <option value="34.0522,-118.2437,لوس أنجلوس,America/Los_Angeles">لوس أنجلوس</option>
+              <option value="-23.5505,-46.6333,ساو باولو,America/Sao_Paulo">ساو باولو</option>
+            </optgroup>
+            <optgroup label="آسيا وأفريقيا وأستراليا">
+              <option value="3.1390,101.6869,كوالالمبور,Asia/Kuala_Lumpur">كوالالمبور</option>
+              <option value="-6.2088,106.8456,جاكرتا,Asia/Jakarta">جاكرتا</option>
+              <option value="35.6762,139.6503,طوكيو,Asia/Tokyo">طوكيو</option>
+              <option value="-33.8688,151.2093,سيدني,Australia/Sydney">سيدني</option>
+              <option value="-33.9249,18.4241,كيب تاون,Africa/Johannesburg">كيب تاون</option>
+              <option value="14.7167,-17.4677,داكار,Africa/Dakar">داكار</option>
+            </optgroup>
           </select>
         </div>
 
@@ -241,6 +285,44 @@
         <div class="field">
           <label for="lng-input">خط الطول (Longitude)</label>
           <input type="number" id="lng-input" step="0.0001" min="-180" max="180" value="3.0588" />
+        </div>
+
+        <div class="field field-full">
+          <label for="tz-select">المنطقة الزمنية لمواقيت الصلاة (عند إدخال إحداثيات مخصصة)</label>
+          <select id="tz-select">
+            <option value="auto" selected>تلقائي (حسب المدينة المختارة أو الجهاز)</option>
+            <option value="-12">UTC-12</option>
+            <option value="-11">UTC-11</option>
+            <option value="-10">UTC-10</option>
+            <option value="-9">UTC-9</option>
+            <option value="-8">UTC-8</option>
+            <option value="-7">UTC-7</option>
+            <option value="-6">UTC-6</option>
+            <option value="-5">UTC-5</option>
+            <option value="-4">UTC-4</option>
+            <option value="-3">UTC-3</option>
+            <option value="-2">UTC-2</option>
+            <option value="-1">UTC-1</option>
+            <option value="0">UTC+0 (GMT)</option>
+            <option value="1">UTC+1 (الجزائر / باريس)</option>
+            <option value="2">UTC+2 (القاهرة / طرابلس)</option>
+            <option value="3">UTC+3 (مكة / الرياض / إسطنبول)</option>
+            <option value="3.5">UTC+3:30</option>
+            <option value="4">UTC+4 (دبي)</option>
+            <option value="4.5">UTC+4:30</option>
+            <option value="5">UTC+5</option>
+            <option value="5.5">UTC+5:30</option>
+            <option value="6">UTC+6</option>
+            <option value="7">UTC+7 (جاكرتا)</option>
+            <option value="8">UTC+8 (كوالالمبور)</option>
+            <option value="9">UTC+9 (طوكيو)</option>
+            <option value="9.5">UTC+9:30</option>
+            <option value="10">UTC+10 (سيدني)</option>
+            <option value="11">UTC+11</option>
+            <option value="12">UTC+12</option>
+            <option value="13">UTC+13</option>
+            <option value="14">UTC+14</option>
+          </select>
         </div>
 
         <div class="field field-full">

@@ -1,33 +1,51 @@
 /*
- * بوصلة القبلة (bousla-qibla) — منطق الواجهة والحساسات
+ * بوصلة القبلة (bousla-qibla) — منطق الواجهة، الشمال الحقيقي، ومواقيت الصلاة
  * Copyright (c) 2026 okoyy — MIT License
  */
 
 import {
+  applyMagneticDeclination,
   cardinalArabic,
   computeDistanceKm,
   computeQiblaBearing,
+  estimateMagneticDeclination,
   normalizeAngle,
   shortestAngleDelta,
 } from "./qibla-math.js";
+import {
+  computePrayerTimes,
+  formatCountdown,
+  getNextPrayer,
+} from "./prayer-times.js";
 
 const ALIGN_TOLERANCE_DEG = 3;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const THEME_STORAGE_KEY = "bousla-qibla-theme";
+const METHOD_STORAGE_KEY = "bousla-qibla-method";
+const MADHHAB_STORAGE_KEY = "bousla-qibla-madhhab";
 
 const state = {
+  mode: "qibla", // "qibla" | "north"
   lat: 36.7538,
   lng: 3.0588,
   cityLabel: "الجزائر العاصمة",
+  timeZone: "Africa/Algiers",
+  declination: 0,
+  method: localStorage.getItem(METHOD_STORAGE_KEY) || "algeria",
+  madhhab: localStorage.getItem(MADHHAB_STORAGE_KEY) || "standard",
   qiblaBearing: 0,
   distanceKm: 0,
-  heading: 0,
+  heading: 0, // اتجاه الجهاز بالنسبة للشمال الحقيقي
   dialRotation: 0,
   sensorActive: false,
   wasAligned: false,
+  prayerHours: null,
+  countdownTimer: null,
 };
 
 const dom = {
+  modeQiblaBtn: document.getElementById("mode-qibla-btn"),
+  modeNorthBtn: document.getElementById("mode-north-btn"),
   dialWrapper: document.getElementById("dial-wrapper"),
   dialRotor: document.getElementById("dial-rotor"),
   dialTicks: document.getElementById("dial-ticks"),
@@ -35,6 +53,7 @@ const dom = {
   qiblaMarker: document.getElementById("qibla-marker-group"),
   alignmentBanner: document.getElementById("alignment-banner"),
   alignmentText: document.getElementById("alignment-text"),
+  primaryMetricLabel: document.getElementById("primary-metric-label"),
   qiblaAngleValue: document.getElementById("qibla-angle-value"),
   headingAngleValue: document.getElementById("heading-angle-value"),
   distanceValue: document.getElementById("distance-value"),
@@ -45,12 +64,30 @@ const dom = {
   cityPreset: document.getElementById("city-preset"),
   latInput: document.getElementById("lat-input"),
   lngInput: document.getElementById("lng-input"),
+  declinationInput: document.getElementById("declination-input"),
+  declinationAutoBtn: document.getElementById("declination-auto-btn"),
   locateBtn: document.getElementById("locate-btn"),
   sensorBtn: document.getElementById("sensor-btn"),
   statusFeedback: document.getElementById("status-feedback"),
   themeToggleBtn: document.getElementById("theme-toggle-btn"),
   themeIconMoon: document.getElementById("theme-icon-moon"),
   themeIconSun: document.getElementById("theme-icon-sun"),
+  prayerTzLabel: document.getElementById("prayer-tz-label"),
+  hijriDateLabel: document.getElementById("hijri-date-label"),
+  gregorianDateLabel: document.getElementById("gregorian-date-label"),
+  nextPrayerName: document.getElementById("next-prayer-name"),
+  nextPrayerCountdown: document.getElementById("next-prayer-countdown"),
+  methodSelect: document.getElementById("method-select"),
+  madhhabSelect: document.getElementById("madhhab-select"),
+  prayerCards: Array.from(document.querySelectorAll(".prayer-card")),
+  prayerTimeEls: {
+    fajr: document.getElementById("time-fajr"),
+    sunrise: document.getElementById("time-sunrise"),
+    dhuhr: document.getElementById("time-dhuhr"),
+    asr: document.getElementById("time-asr"),
+    maghrib: document.getElementById("time-maghrib"),
+    isha: document.getElementById("time-isha"),
+  },
 };
 
 function createSvgElement(tag, attrs = {}) {
@@ -142,17 +179,110 @@ function formatDistance(km) {
   return `${Math.round(km).toLocaleString("en-US")}<span class="metric-unit">كم</span>`;
 }
 
+function formatDeclination(deg) {
+  const sign = deg > 0 ? "+" : "";
+  return `${sign}${deg.toFixed(1)}°`;
+}
+
+function updateModeUI() {
+  const isNorth = state.mode === "north";
+  dom.modeQiblaBtn.classList.toggle("is-active", !isNorth);
+  dom.modeQiblaBtn.setAttribute("aria-selected", String(!isNorth));
+  dom.modeNorthBtn.classList.toggle("is-active", isNorth);
+  dom.modeNorthBtn.setAttribute("aria-selected", String(isNorth));
+  dom.dialWrapper.classList.toggle("is-true-north", isNorth);
+
+  if (isNorth) {
+    dom.primaryMetricLabel.textContent = "الانحراف المغناطيسي";
+    dom.qiblaAngleValue.textContent = formatDeclination(state.declination);
+    dom.qiblaCardinalLabel.textContent = `الاتجاه الحالي: ${cardinalArabic(state.heading)}`;
+  } else {
+    dom.primaryMetricLabel.textContent = "زاوية القبلة";
+    dom.qiblaAngleValue.textContent = `${Math.round(state.qiblaBearing)}°`;
+    dom.qiblaCardinalLabel.textContent = cardinalArabic(state.qiblaBearing);
+  }
+
+  state.wasAligned = false;
+  updateHeadingUI(state.heading);
+}
+
+function updateDatesUI() {
+  const now = new Date();
+  try {
+    dom.gregorianDateLabel.textContent = new Intl.DateTimeFormat("ar", {
+      timeZone: state.timeZone,
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(now);
+  } catch {
+    dom.gregorianDateLabel.textContent = now.toLocaleDateString("ar");
+  }
+
+  try {
+    dom.hijriDateLabel.textContent = new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura", {
+      timeZone: state.timeZone,
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(now);
+  } catch {
+    try {
+      dom.hijriDateLabel.textContent = new Intl.DateTimeFormat("ar-u-ca-islamic", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }).format(now);
+    } catch {
+      dom.hijriDateLabel.textContent = "التقويم الهجري";
+    }
+  }
+}
+
+function updatePrayerTimesUI() {
+  const result = computePrayerTimes({
+    lat: state.lat,
+    lng: state.lng,
+    date: new Date(),
+    timeZone: state.timeZone,
+    method: state.method,
+    madhhab: state.madhhab,
+  });
+
+  state.prayerHours = result.hours;
+  dom.prayerTzLabel.textContent = `${state.timeZone} (UTC${result.tzOffset >= 0 ? "+" : ""}${result.tzOffset})`;
+
+  Object.entries(result.formatted).forEach(([key, val]) => {
+    if (dom.prayerTimeEls[key]) dom.prayerTimeEls[key].textContent = val;
+  });
+
+  updateDatesUI();
+  updateCountdownUI();
+}
+
+function updateCountdownUI() {
+  if (!state.prayerHours) return;
+  const next = getNextPrayer(state.prayerHours, new Date(), state.timeZone);
+  const tomorrowTag = next.isTomorrow ? " (غداً)" : "";
+  dom.nextPrayerName.textContent = `${next.label}${tomorrowTag} • ${next.timeFormatted}`;
+  dom.nextPrayerCountdown.textContent = formatCountdown(next.remainingSeconds);
+
+  dom.prayerCards.forEach((card) => {
+    card.classList.toggle("is-next", card.dataset.prayer === next.key);
+  });
+}
+
 function updateLocationMetrics() {
   state.qiblaBearing = computeQiblaBearing(state.lat, state.lng);
   state.distanceKm = computeDistanceKm(state.lat, state.lng);
 
   dom.qiblaMarker.setAttribute("transform", `rotate(${state.qiblaBearing.toFixed(2)} 160 160)`);
-  dom.qiblaAngleValue.textContent = `${Math.round(state.qiblaBearing)}°`;
   dom.distanceValue.innerHTML = formatDistance(state.distanceKm);
-  dom.qiblaCardinalLabel.textContent = cardinalArabic(state.qiblaBearing);
   dom.currentCityLabel.textContent = `${state.cityLabel} • ${state.lat.toFixed(2)}°, ${state.lng.toFixed(2)}°`;
 
-  updateHeadingUI(state.heading);
+  updateModeUI();
+  updatePrayerTimesUI();
 }
 
 /**
@@ -171,48 +301,76 @@ function updateHeadingUI(newHeading) {
   dom.sliderReadout.textContent = `${Math.round(normalized)}°`;
   dom.headingSlider.value = String(Math.round(normalized));
 
-  const turnNeeded = shortestAngleDelta(normalized, state.qiblaBearing);
+  const targetAngle = state.mode === "north" ? 0 : state.qiblaBearing;
+  const turnNeeded = shortestAngleDelta(normalized, targetAngle);
   const absTurn = Math.abs(turnNeeded);
-  const isAligned = absTurn <= ALIGN_TOLERANCE_DEG || state.distanceKm < 0.05;
+  const isAligned =
+    absTurn <= ALIGN_TOLERANCE_DEG || (state.mode === "qibla" && state.distanceKm < 0.05);
 
   dom.alignmentBanner.classList.toggle("is-aligned", isAligned);
   dom.dialWrapper.classList.toggle("is-aligned", isAligned);
 
-  if (state.distanceKm < 0.05) {
-    dom.alignmentText.textContent = "أنت في محيط الكعبة المشرفة";
-  } else if (isAligned) {
-    dom.alignmentText.textContent = "أنت باتجاه القبلة الآن ✓";
-    if (!state.wasAligned && typeof navigator.vibrate === "function" && state.sensorActive) {
-      navigator.vibrate(40);
+  if (state.mode === "north") {
+    dom.qiblaCardinalLabel.textContent = `الاتجاه الحالي: ${cardinalArabic(normalized)}`;
+    if (isAligned) {
+      dom.alignmentText.textContent = "متجه نحو الشمال الحقيقي الآن ✓";
+      if (!state.wasAligned && typeof navigator.vibrate === "function" && state.sensorActive) {
+        navigator.vibrate(40);
+      }
+    } else if (turnNeeded > 0) {
+      dom.alignmentText.textContent = `أدر ${Math.round(absTurn)}° إلى اليمين نحو الشمال`;
+    } else {
+      dom.alignmentText.textContent = `أدر ${Math.round(absTurn)}° إلى اليسار نحو الشمال`;
     }
-  } else if (turnNeeded > 0) {
-    dom.alignmentText.textContent = `أدر ${Math.round(absTurn)}° إلى اليمين`;
   } else {
-    dom.alignmentText.textContent = `أدر ${Math.round(absTurn)}° إلى اليسار`;
+    if (state.distanceKm < 0.05) {
+      dom.alignmentText.textContent = "أنت في محيط الكعبة المشرفة";
+    } else if (isAligned) {
+      dom.alignmentText.textContent = "أنت باتجاه القبلة الآن ✓";
+      if (!state.wasAligned && typeof navigator.vibrate === "function" && state.sensorActive) {
+        navigator.vibrate(40);
+      }
+    } else if (turnNeeded > 0) {
+      dom.alignmentText.textContent = `أدر ${Math.round(absTurn)}° إلى اليمين`;
+    } else {
+      dom.alignmentText.textContent = `أدر ${Math.round(absTurn)}° إلى اليسار`;
+    }
   }
 
   state.wasAligned = isAligned;
 }
 
-function applyCoordinates(lat, lng, label) {
+function setAutoDeclination() {
+  const est = estimateMagneticDeclination(state.lat, state.lng);
+  state.declination = est;
+  dom.declinationInput.value = est.toFixed(1);
+  if (state.mode === "north") {
+    dom.qiblaAngleValue.textContent = formatDeclination(state.declination);
+  }
+}
+
+function applyCoordinates(lat, lng, label, timeZone = null) {
   state.lat = lat;
   state.lng = lng;
   state.cityLabel = label;
+  state.timeZone = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   dom.latInput.value = lat.toFixed(4);
   dom.lngInput.value = lng.toFixed(4);
+  setAutoDeclination();
   updateLocationMetrics();
 }
 
 function handleOrientation(event) {
-  let heading = null;
+  let magneticHeading = null;
   if (typeof event.webkitCompassHeading === "number" && !Number.isNaN(event.webkitCompassHeading)) {
-    heading = event.webkitCompassHeading;
+    magneticHeading = event.webkitCompassHeading;
   } else if (typeof event.alpha === "number" && !Number.isNaN(event.alpha)) {
-    heading = normalizeAngle(360 - event.alpha);
+    magneticHeading = normalizeAngle(360 - event.alpha);
   }
 
-  if (heading !== null) {
-    updateHeadingUI(heading);
+  if (magneticHeading !== null) {
+    const trueHeading = applyMagneticDeclination(magneticHeading, state.declination);
+    updateHeadingUI(trueHeading);
   }
 }
 
@@ -248,7 +406,10 @@ async function toggleCompassSensor() {
     state.sensorActive = true;
     dom.sensorBtn.classList.add("is-active");
     setSensorButtonLabel("إيقاف حساس البوصلة");
-    setFeedback("حساس البوصلة يعمل الآن. ضع الهاتف أفقياً وأدره برفق.", "success");
+    setFeedback(
+      `حساس البوصلة يعمل الآن مع تصحيح انحراف مغناطيسي ${formatDeclination(state.declination)}.`,
+      "success"
+    );
   } catch {
     setFeedback("تعذّر تفعيل حساس البوصلة على هذا الجهاز.", "error");
   }
@@ -267,8 +428,13 @@ function requestGeolocation() {
     (position) => {
       dom.locateBtn.disabled = false;
       const { latitude, longitude } = position.coords;
-      applyCoordinates(latitude, longitude, "موقعك الحالي");
-      setFeedback("تم تحديث اتجاه القبلة حسب موقعك الدقيق.", "success");
+      applyCoordinates(
+        latitude,
+        longitude,
+        "موقعك الحالي",
+        Intl.DateTimeFormat().resolvedOptions().timeZone
+      );
+      setFeedback("تم تحديث القبلة والشمال الحقيقي ومواقيت الصلاة حسب موقعك.", "success");
     },
     (error) => {
       dom.locateBtn.disabled = false;
@@ -307,6 +473,16 @@ function bindEvents() {
     applyTheme(next);
   });
 
+  dom.modeQiblaBtn.addEventListener("click", () => {
+    state.mode = "qibla";
+    updateModeUI();
+  });
+
+  dom.modeNorthBtn.addEventListener("click", () => {
+    state.mode = "north";
+    updateModeUI();
+  });
+
   dom.headingSlider.addEventListener("input", (event) => {
     dom.dialRotor.classList.add("is-dragging");
     updateHeadingUI(Number(event.target.value));
@@ -317,9 +493,9 @@ function bindEvents() {
   });
 
   dom.cityPreset.addEventListener("change", (event) => {
-    const [latStr, lngStr, name] = event.target.value.split(",");
-    applyCoordinates(Number(latStr), Number(lngStr), name);
-    setFeedback(`تم تحديث الموقع إلى ${name}.`, "success");
+    const [latStr, lngStr, name, tz] = event.target.value.split(",");
+    applyCoordinates(Number(latStr), Number(lngStr), name, tz);
+    setFeedback(`تم تحديث الموقع والمواقيت إلى ${name}.`, "success");
   });
 
   const handleManualCoords = () => {
@@ -329,15 +505,46 @@ function bindEvents() {
       setFeedback("أدخل إحداثيات صالحة: العرض بين -90 و90، والطول بين -180 و180.", "error");
       return;
     }
-    state.lat = lat;
-    state.lng = lng;
-    state.cityLabel = "إحداثيات مخصصة";
-    updateLocationMetrics();
-    setFeedback("تم حساب القبلة للإحداثيات المدخلة.", "success");
+    applyCoordinates(lat, lng, "إحداثيات مخصصة", Intl.DateTimeFormat().resolvedOptions().timeZone);
+    setFeedback("تم حساب القبلة والمواقيت للإحداثيات المدخلة.", "success");
   };
 
   dom.latInput.addEventListener("change", handleManualCoords);
   dom.lngInput.addEventListener("change", handleManualCoords);
+
+  dom.declinationInput.addEventListener("change", () => {
+    const val = Number(dom.declinationInput.value);
+    if (Number.isNaN(val) || val < -45 || val > 45) {
+      setFeedback("أدخل زاوية انحراف بين -45° و +45°.", "error");
+      return;
+    }
+    state.declination = val;
+    if (state.mode === "north") {
+      dom.qiblaAngleValue.textContent = formatDeclination(state.declination);
+    }
+    setFeedback(`تم ضبط الانحراف المغناطيسي على ${formatDeclination(val)}.`, "success");
+  });
+
+  dom.declinationAutoBtn.addEventListener("click", () => {
+    setAutoDeclination();
+    setFeedback(`تم حساب تقدير الانحراف المغناطيسي التقريبي: ${formatDeclination(state.declination)}.`, "success");
+  });
+
+  dom.methodSelect.value = state.method;
+  dom.madhhabSelect.value = state.madhhab;
+
+  dom.methodSelect.addEventListener("change", () => {
+    state.method = dom.methodSelect.value;
+    localStorage.setItem(METHOD_STORAGE_KEY, state.method);
+    updatePrayerTimesUI();
+  });
+
+  dom.madhhabSelect.addEventListener("change", () => {
+    state.madhhab = dom.madhhabSelect.value;
+    localStorage.setItem(MADHHAB_STORAGE_KEY, state.madhhab);
+    updatePrayerTimesUI();
+  });
+
   dom.locateBtn.addEventListener("click", requestGeolocation);
   dom.sensorBtn.addEventListener("click", toggleCompassSensor);
 }
@@ -345,4 +552,7 @@ function bindEvents() {
 initTheme();
 buildDialGraphics();
 bindEvents();
+setAutoDeclination();
 updateLocationMetrics();
+
+state.countdownTimer = window.setInterval(updateCountdownUI, 1000);

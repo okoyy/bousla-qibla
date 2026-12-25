@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>بوصلة القبلة — تحديد اتجاه القبلة بدقة</title>
-  <meta name="description" content="تطبيق ويب عربي مفتوح المصدر لتحديد اتجاه القبلة والمسافة إلى الكعبة المشرفة باستخدام الموقع الجغرافي وحساسات البوصلة." />
+  <title>بوصلة القبلة ومواقيت الصلاة — الشمال الحقيقي</title>
+  <meta name="description" content="تطبيق ويب عربي مفتوح المصدر لتحديد اتجاه القبلة، بوصلة الشمال الحقيقي مع تصحيح الانحراف المغناطيسي، ومواقيت الصلاة فلكياً دون اتصال." />
   <meta name="theme-color" content="#13613f" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -24,7 +24,7 @@
           </svg>
         </div>
         <div>
-          <h1 class="brand-title">بوصلة القبلة</h1>
+          <h1 class="brand-title">بوصلة القبلة ومواقيت الصلاة</h1>
           <p class="brand-subtitle" id="current-city-label">الجزائر العاصمة • جاهزة للحساب</p>
         </div>
       </div>
@@ -46,7 +46,16 @@
       </button>
     </header>
 
-    <section class="compass-stage" aria-label="قرص بوصلة القبلة">
+    <section class="compass-stage" aria-label="قرص بوصلة القبلة والشمال الحقيقي">
+      <div class="mode-switch" role="tablist" aria-label="وضع البوصلة">
+        <button type="button" id="mode-qibla-btn" class="mode-btn is-active" role="tab" aria-selected="true">
+          اتجاه القبلة
+        </button>
+        <button type="button" id="mode-north-btn" class="mode-btn" role="tab" aria-selected="false">
+          الشمال الحقيقي
+        </button>
+      </div>
+
       <div class="status-banner" id="alignment-banner" role="status" aria-live="polite">
         <span class="status-dot" aria-hidden="true"></span>
         <span id="alignment-text">أدر الهاتف لتتطابق علامة القبلة</span>
@@ -56,17 +65,23 @@
         <div class="phone-pointer" aria-hidden="true"></div>
         <div class="dial-plate">
           <div class="dial-rotor" id="dial-rotor">
-            <svg class="dial-svg" id="dial-svg" viewBox="0 0 320 320" role="img" aria-label="بوصلة تشير إلى اتجاه الكعبة المشرفة">
-              <!-- تُولّد العلامات والتدريجات الدقيقة داخل app.js -->
+            <svg class="dial-svg" id="dial-svg" viewBox="0 0 320 320" role="img" aria-label="بوصلة تشير إلى اتجاه القبلة والشمال الحقيقي">
               <circle cx="160" cy="160" r="144" fill="none" stroke="var(--border)" stroke-width="1" opacity="0.7" />
               <circle cx="160" cy="160" r="94" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="3 5" opacity="0.65" />
               <g id="dial-ticks"></g>
               <g id="dial-cardinals"></g>
+
+              <!-- إبرة الشمال الحقيقي (تشير إلى 0° على القرص) -->
+              <g id="north-marker-group">
+                <polygon points="160,26 149,160 160,152 171,160" fill="var(--emerald)" />
+                <polygon points="160,294 150,160 160,168 170,160" fill="var(--text-muted)" opacity="0.4" />
+                <circle cx="160" cy="160" r="10" fill="var(--surface)" stroke="var(--emerald)" stroke-width="2" />
+              </g>
+
+              <!-- مؤشر اتجاه القبلة (يدور إلى زاوية مكة المكرمة) -->
               <g id="qibla-marker-group">
-                <!-- خط ذهبي واضح نحو الكعبة -->
                 <line x1="160" y1="160" x2="160" y2="38" stroke="var(--gold)" stroke-width="3" stroke-linecap="round" />
                 <polygon points="160,20 149,42 160,36 171,42" fill="var(--gold)" />
-                <!-- رمز الكعبة الهندسي المبسط -->
                 <g transform="translate(160, 66)">
                   <rect x="-11" y="-11" width="22" height="22" rx="4" fill="#18201c" stroke="var(--gold)" stroke-width="1.8" />
                   <rect x="-11" y="-4" width="22" height="4" fill="var(--gold)" />
@@ -80,11 +95,11 @@
 
       <div class="metrics-grid">
         <div class="metric-item">
-          <span class="metric-label">زاوية القبلة</span>
+          <span class="metric-label" id="primary-metric-label">زاوية القبلة</span>
           <span class="metric-value" id="qibla-angle-value">105°</span>
         </div>
         <div class="metric-item">
-          <span class="metric-label">اتجاه الهاتف</span>
+          <span class="metric-label">اتجاه الهاتف الحقيقي</span>
           <span class="metric-value" id="heading-angle-value">0°</span>
         </div>
         <div class="metric-item">
@@ -115,7 +130,77 @@
       <p class="feedback-line" id="status-feedback" aria-live="polite"></p>
     </section>
 
-    <section class="panel" aria-label="إعدادات الموقع والتجربة اليدوية">
+    <!-- قسم مواقيت الصلاة -->
+    <section class="panel" id="prayer-panel" aria-label="مواقيت الصلاة">
+      <div class="panel-heading">
+        <span>مواقيت الصلاة</span>
+        <span class="panel-note" id="prayer-tz-label">Africa/Algiers</span>
+      </div>
+
+      <div class="prayer-dates">
+        <span id="hijri-date-label">—</span>
+        <span id="gregorian-date-label">—</span>
+      </div>
+
+      <div class="next-prayer-bar" aria-live="polite">
+        <div class="next-prayer-info">
+          <span class="next-prayer-label">الصلاة القادمة</span>
+          <span class="next-prayer-name" id="next-prayer-name">العصر • —</span>
+        </div>
+        <span class="next-prayer-countdown" id="next-prayer-countdown">--:--:--</span>
+      </div>
+
+      <div class="prayer-grid" id="prayer-grid">
+        <div class="prayer-card" data-prayer="fajr">
+          <span class="prayer-name">الفجر</span>
+          <span class="prayer-time" id="time-fajr">--:--</span>
+        </div>
+        <div class="prayer-card" data-prayer="sunrise">
+          <span class="prayer-name">الشروق</span>
+          <span class="prayer-time" id="time-sunrise">--:--</span>
+        </div>
+        <div class="prayer-card" data-prayer="dhuhr">
+          <span class="prayer-name">الظهر</span>
+          <span class="prayer-time" id="time-dhuhr">--:--</span>
+        </div>
+        <div class="prayer-card" data-prayer="asr">
+          <span class="prayer-name">العصر</span>
+          <span class="prayer-time" id="time-asr">--:--</span>
+        </div>
+        <div class="prayer-card" data-prayer="maghrib">
+          <span class="prayer-name">المغرب</span>
+          <span class="prayer-time" id="time-maghrib">--:--</span>
+        </div>
+        <div class="prayer-card" data-prayer="isha">
+          <span class="prayer-name">العشاء</span>
+          <span class="prayer-time" id="time-isha">--:--</span>
+        </div>
+      </div>
+
+      <div class="controls-grid">
+        <div class="field">
+          <label for="method-select">طريقة الحساب</label>
+          <select id="method-select">
+            <option value="algeria" selected>الجزائر (وزارة الشؤون الدينية)</option>
+            <option value="mwl">رابطة العالم الإسلامي (MWL)</option>
+            <option value="umm_al_qura">أم القرى (مكة المكرمة)</option>
+            <option value="egypt">الهيئة المصرية العامة للمساحة</option>
+            <option value="isna">أمريكا الشمالية (ISNA)</option>
+            <option value="karachi">جامعة العلوم الإسلامية (كراتشي)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="madhhab-select">حساب العصر</label>
+          <select id="madhhab-select">
+            <option value="standard" selected>الجمهور (مالكي / شافعي / حنبلي)</option>
+            <option value="hanafi">المذهب الحنفي</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="إعدادات الموقع والانحراف المغناطيسي">
       <h2 class="panel-heading">
         <span>الموقع والتجربة اليدوية</span>
         <span class="panel-note" id="qibla-cardinal-label">الشرق</span>
@@ -133,18 +218,18 @@
         <div class="field field-full">
           <label for="city-preset">اختيار مدينة جاهزة</label>
           <select id="city-preset">
-            <option value="36.7538,3.0588,الجزائر العاصمة">الجزائر العاصمة</option>
-            <option value="35.6971,-0.6308,وهران">وهران</option>
-            <option value="36.3650,6.6147,قسنطينة">قسنطينة</option>
-            <option value="33.8070,2.8651,الأغواط">الأغواط</option>
-            <option value="22.7850,5.5228,تمنراست">تمنراست</option>
-            <option value="36.8065,10.1815,تونس">تونس</option>
-            <option value="33.5731,-7.5898,الدار البيضاء">الدار البيضاء</option>
-            <option value="30.0444,31.2357,القاهرة">القاهرة</option>
-            <option value="24.7136,46.6753,الرياض">الرياض</option>
-            <option value="24.4672,39.6111,المدينة المنورة">المدينة المنورة</option>
-            <option value="31.9539,35.9106,عمّان">عمّان</option>
-            <option value="21.4225,39.8262,مكة المكرمة">مكة المكرمة</option>
+            <option value="36.7538,3.0588,الجزائر العاصمة,Africa/Algiers">الجزائر العاصمة</option>
+            <option value="35.6971,-0.6308,وهران,Africa/Algiers">وهران</option>
+            <option value="36.3650,6.6147,قسنطينة,Africa/Algiers">قسنطينة</option>
+            <option value="33.8070,2.8651,الأغواط,Africa/Algiers">الأغواط</option>
+            <option value="22.7850,5.5228,تمنراست,Africa/Algiers">تمنراست</option>
+            <option value="36.8065,10.1815,تونس,Africa/Tunis">تونس</option>
+            <option value="33.5731,-7.5898,الدار البيضاء,Africa/Casablanca">الدار البيضاء</option>
+            <option value="30.0444,31.2357,القاهرة,Africa/Cairo">القاهرة</option>
+            <option value="24.7136,46.6753,الرياض,Asia/Riyadh">الرياض</option>
+            <option value="24.4672,39.6111,المدينة المنورة,Asia/Riyadh">المدينة المنورة</option>
+            <option value="31.9539,35.9106,عمّان,Asia/Amman">عمّان</option>
+            <option value="21.4225,39.8262,مكة المكرمة,Asia/Riyadh">مكة المكرمة</option>
           </select>
         </div>
 
@@ -156,6 +241,21 @@
         <div class="field">
           <label for="lng-input">خط الطول (Longitude)</label>
           <input type="number" id="lng-input" step="0.0001" min="-180" max="180" value="3.0588" />
+        </div>
+
+        <div class="field field-full">
+          <div class="declination-row">
+            <div class="field">
+              <label for="declination-input">الانحراف المغناطيسي للشمال الحقيقي (°)</label>
+              <input type="number" id="declination-input" step="0.1" min="-45" max="45" value="0" />
+            </div>
+            <button type="button" id="declination-auto-btn" class="btn btn-subtle">
+              تقدير تلقائي
+            </button>
+          </div>
+          <p class="feedback-line" id="declination-note">
+            يُضاف الانحراف عند استخدام حساس مغناطيسي: الشمال الحقيقي = المغناطيسي + الانحراف. إذا كان جهازك يُرجع الشمال الحقيقي مباشرة ضع القيمة 0°. (القيم التلقائية تقريبية وقابلة للتعديل).
+          </p>
         </div>
       </div>
     </section>
